@@ -548,6 +548,74 @@ class TestDatasetFormPages(object):
         assert 'Add data' == form.select_one('ol.stages li.active').text.strip()
         assert 'First Page' == form.select_one('ol.stages li.first').text.strip()
 
+    @pytest.mark.ckan_config(
+        "ckan.dataset.create_on_ui_requires_resources", False
+    )
+    def test_dataset_form_pages_new_without_resources(self, app, sysadmin_env):
+        # same values the dataset form sends
+        data = {'name': 'fp-no-res', '_ckan_phase': 'dataset_new_1', 'save': ''}
+        response = _post_data(app, '/test-formpages/new', data, sysadmin_env)
+        assert response.location.endswith('/test-formpages/new/fp-no-res/2')
+
+        data = {'test_second': 'second', '_ckan_phase': '2', 'save': ''}
+        response = _post_data(
+            app, '/test-formpages/new/fp-no-res/2', data, sysadmin_env
+        )
+        # no resource form, straight to the dataset page
+        assert response.location.endswith('/test-formpages/fp-no-res')
+
+        dataset = call_action('package_show', id='fp-no-res')
+        assert dataset['state'] == 'active'
+        assert dataset['test_second'] == 'second'
+        assert dataset['resources'] == []
+
+    @pytest.mark.ckan_config(
+        "ckan.dataset.create_on_ui_requires_resources", True
+    )
+    def test_dataset_form_pages_new_requires_resources(self, app, sysadmin_env):
+        data = {'name': 'fp-res', '_ckan_phase': 'dataset_new_1', 'save': ''}
+        response = _post_data(app, '/test-formpages/new', data, sysadmin_env)
+        assert response.location.endswith('/test-formpages/new/fp-res/2')
+
+        data = {'test_second': 'second', '_ckan_phase': '2', 'save': ''}
+        response = _post_data(
+            app, '/test-formpages/new/fp-res/2', data, sysadmin_env
+        )
+        assert response.location.endswith('/test-formpages/fp-res/resource/new')
+
+        dataset = call_action('package_show', id='fp-res')
+        assert dataset['state'] == 'draft'
+
+    @pytest.mark.ckan_config(
+        "ckan.dataset.create_on_ui_requires_resources", False
+    )
+    def test_dataset_form_pages_draft_new_without_resources(
+            self, app, sysadmin_env):
+        Dataset(type='test-formpages-draft', name='fpd-no-res', state='draft')
+
+        # a required field is missing, the dataset can't be published yet
+        data = {'_ckan_phase': '2', 'save': ''}
+        response = _post_data(
+            app, '/test-formpages-draft/new/fpd-no-res/2', data, sysadmin_env
+        )
+        form = BeautifulSoup(response.body).select_one("#dataset-edit")
+        errors = form.select_one('div.error-explanation').text
+        assert 'Version: Missing value' in re.sub(r'\s+', ' ', errors)
+        assert form.select("input[name=version]")
+
+        dataset = call_action('package_show', id='fpd-no-res')
+        assert dataset['state'] == 'draft'
+
+        data = {'version': '1', '_ckan_phase': '2', 'save': ''}
+        response = _post_data(
+            app, '/test-formpages-draft/new/fpd-no-res/2', data, sysadmin_env
+        )
+        assert response.location.endswith('/test-formpages-draft/fpd-no-res')
+
+        dataset = call_action('package_show', id='fpd-no-res')
+        assert dataset['state'] == 'active'
+        assert dataset['version'] == '1'
+
     def test_dataset_form_pages_draft_new(self, app, sysadmin_env):
         response = _get_package_new_page(app, sysadmin_env, 'test-formpages-draft')
         form = BeautifulSoup(response.body).select_one("#dataset-edit")
