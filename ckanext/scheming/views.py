@@ -5,7 +5,7 @@ from werkzeug.datastructures import MultiDict
 
 from ckan.plugins.toolkit import (
     h, request, get_action, abort, _, ObjectNotFound, NotAuthorized,
-    ValidationError,
+    ValidationError, config,
 )
 
 try:
@@ -120,6 +120,30 @@ class SchemingCreatePageView(CreateView):
             # END: roughly copied from ckan/views/dataset.py
 
         if page == len(h.scheming_get_dataset_form_pages(package_type)):
+            if not config.get('ckan.dataset.create_on_ui_requires_resources'):
+                # resources are optional: publish the dataset now instead of
+                # sending the user to the resource form, the same thing
+                # ckan/views/dataset.py does for datasets without form pages
+                try:
+                    get_action('package_patch')(
+                        {'allow_state_change': True},
+                        {'id': id, 'state': 'active'},
+                    )
+                except NotAuthorized:
+                    return abort(403, _(u'Unauthorized to update a dataset'))
+                except ValidationError as e:
+                    complete_data['_form_page'] = page
+                    return super(SchemingCreatePageView, self).get(
+                        package_type,
+                        complete_data,
+                        e.error_dict,
+                        e.error_summary,
+                    )
+                return h.redirect_to(
+                    '{}.read'.format(package_type),
+                    id=complete_data['name'],
+                )
+
             # BEGIN: roughly copied from ckan/views/dataset.py
             if 'resource_fields' in h.scheming_get_dataset_schema(package_type):
                 return h.redirect_to(
